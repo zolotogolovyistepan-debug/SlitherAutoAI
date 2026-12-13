@@ -26,44 +26,29 @@ jobs:
       - name: Install Android SDK packages
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME" -name sdkmanager -type f | head -1)
-          if [ -z "$SDKMANAGER" ]; then
-            echo "SDKMANAGER NOT FOUND"
-            exit 1
-          fi
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Extract project
-        run: |
-          unzip -q SlitherAutoBot_AI_Preview.zip -d project
-          echo "PROJECT FILES:"
-          find project -maxdepth 5 -type f | head -100
+        run: unzip -q SlitherAutoBot_AI_Preview.zip -d project
 
-      - name: Build APK and show actual error
+      - name: Fix Java and Kotlin versions
         run: |
-          set +e
-          ROOT=$(find "$GITHUB_WORKSPACE/project" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit | xargs -r dirname)
-          if [ -z "$ROOT" ]; then
-            ROOT=$(find "$GITHUB_WORKSPACE/project" -type f \( -name build.gradle -o -name build.gradle.kts \) -print -quit | xargs -r dirname)
-          fi
-          if [ -z "$ROOT" ]; then
-            echo "ERROR: No Gradle project files found!"
+          FILE=$(find project -path '*/app/build.gradle.kts' -print -quit)
+          if [ -z "$FILE" ]; then
+            echo "Could not find app/build.gradle.kts"
             exit 1
           fi
-          echo "BUILDING FROM: $ROOT"
+          echo "Fixing $FILE"
+          sed -i '/compileOptions[[:space:]]*{/a\        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17' "$FILE"
+          sed -i '/kotlinOptions[[:space:]]*{/a\        jvmTarget = "17"' "$FILE"
+          cat "$FILE"
+
+      - name: Build APK
+        run: |
+          ROOT=$(find project -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit | xargs -r dirname)
           cd "$ROOT"
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --stacktrace --info > build.log 2>&1
-          else
-            gradle assembleDebug --stacktrace --info > build.log 2>&1
-          fi
-          RESULT=$?
-          echo "========== IMPORTANT ERROR DETAILS =========="
-          grep -n -E 'FAILURE:|What went wrong:|^\\* What|^\\* Where|^> |error:|Could not|not found|Exception' build.log | tail -60
-          echo "========== LAST 100 LOG LINES =========="
-          tail -100 build.log
-          exit $RESULT
+          gradle assembleDebug --stacktrace
 
       - name: Upload APK
         if: success()
