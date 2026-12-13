@@ -9,7 +9,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
 
@@ -18,14 +17,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Find Android SDK
-        run: |
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/cmdline-tools/bin" >> "$GITHUB_PATH"
-
       - name: Install Android SDK packages
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME" -name sdkmanager -type f | head -1)
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
@@ -36,10 +31,9 @@ jobs:
         run: |
           FILE=$(find project -path '*/app/build.gradle.kts' -print -quit)
           if [ -z "$FILE" ]; then
-            echo "Could not find app/build.gradle.kts"
+            echo "ERROR: app/build.gradle.kts not found"
             exit 1
           fi
-          echo "Fixing $FILE"
           sed -i '/compileOptions[[:space:]]*{/a\        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17' "$FILE"
           sed -i '/kotlinOptions[[:space:]]*{/a\        jvmTarget = "17"' "$FILE"
           cat "$FILE"
@@ -48,7 +42,14 @@ jobs:
         run: |
           ROOT=$(find project -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit | xargs -r dirname)
           cd "$ROOT"
-          gradle assembleDebug --stacktrace
+          set +e
+          gradle assembleDebug --stacktrace --info > build.log 2>&1
+          RESULT=$?
+          echo "========== BUILD ERROR DETAILS =========="
+          grep -n -E 'FAILURE:|What went wrong:|^> |error:|Could not|not found|Exception|e: ' build.log | tail -80
+          echo "========== LAST 100 LOG LINES =========="
+          tail -100 build.log
+          exit $RESULT
 
       - name: Upload APK
         if: success()
