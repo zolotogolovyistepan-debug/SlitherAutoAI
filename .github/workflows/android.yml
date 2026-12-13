@@ -34,9 +34,40 @@ jobs:
             echo "ERROR: app/build.gradle.kts not found"
             exit 1
           fi
-          sed -i '/compileOptions[[:space:]]*{/a\        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17' "$FILE"
-          sed -i '/kotlinOptions[[:space:]]*{/a\        jvmTarget = "17"' "$FILE"
-          cat "$FILE"
+
+          python3 - "$FILE" <<'PY'
+          import sys
+          import re
+
+          path = sys.argv[1]
+          with open(path) as f:
+              s = f.read()
+
+          if 'compileOptions {' in s:
+              s = re.sub(
+                  r'compileOptions\s*\{[^}]*\}',
+                  'compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }',
+                  s, count=1
+              )
+          else:
+              s = re.sub(
+                  r'android\s*\{',
+                  'android {\n    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }',
+                  s, count=1
+              )
+
+          if 'kotlinOptions {' in s:
+              s = re.sub(
+                  r'kotlinOptions\s*\{[^}]*\}',
+                  'kotlinOptions {\n        jvmTarget = "17"\n    }',
+                  s, count=1
+              )
+
+          with open(path, 'w') as f:
+              f.write(s)
+
+          print(s)
+          PY
 
       - name: Build APK
         run: |
