@@ -38,6 +38,7 @@ jobs:
             echo "ERROR: app/build.gradle.kts not found"
             exit 1
           fi
+
           python3 - "$FILE" <<'PY'
           import sys, re
           path = sys.argv[1]
@@ -57,16 +58,39 @@ jobs:
           open(path, 'w').write(s)
           PY
 
+      - name: Fix DecisionEngine type mismatch
+        run: |
+          FILE=$(find project -name DecisionEngine.kt -print -quit)
+          if [ -z "$FILE" ]; then
+            echo "ERROR: DecisionEngine.kt not found"
+            exit 1
+          fi
+
+          python3 - "$FILE" <<'PY'
+          import sys
+          path = sys.argv[1]
+          s = open(path).read()
+
+          old = 'score -= (180f - along).coerceAtLeast(0f) * 2.2'
+          new = 'score -= (180.0 - along.toDouble()).coerceAtLeast(0.0) * 2.2'
+
+          if old not in s:
+              print("ERROR: Expected original line was not found.")
+              print("Please inspect DecisionEngine.kt before building.")
+              sys.exit(1)
+
+          s = s.replace(old, new, 1)
+          open(path, 'w').write(s)
+
+          print("SUCCESS: Fixed DecisionEngine line 31.")
+          print(new)
+          PY
+
       - name: Show source diagnostics
         run: |
           FILE=$(find project -name DecisionEngine.kt -print -quit)
-          if [ -n "$FILE" ]; then
-            echo "===== DecisionEngine.kt lines 20-45 ====="
-            nl -ba "$FILE" | sed -n '20,45p'
-            echo "===== END SOURCE ====="
-          else
-            echo "DecisionEngine.kt not found"
-          fi
+          echo "===== DecisionEngine.kt lines 20-45 ====="
+          nl -ba "$FILE" | sed -n '20,45p'
 
       - name: Build APK and show exact errors
         run: |
@@ -75,12 +99,16 @@ jobs:
           set +e
           gradle assembleDebug --stacktrace --info > build.log 2>&1
           RESULT=$?
+
           echo "===== COMPILER ERRORS ====="
-          grep -n -E '(^e: | error:|What went wrong:|^> Task|^FAILURE:|^BUILD FAILED)' build.log | tail -100 || true
+          grep -n -E '(^e: | error:|What went wrong:|^FAILURE:|^BUILD FAILED)' build.log | tail -100 || true
+
           echo "===== DECISION ENGINE ERRORS ====="
           grep -n -C 5 'DecisionEngine.kt' build.log | tail -100 || true
+
           echo "===== FINAL LOG LINES ====="
           tail -60 build.log
+
           exit $RESULT
 
       - name: Upload APK
