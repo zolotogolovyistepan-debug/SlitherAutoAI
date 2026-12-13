@@ -65,8 +65,33 @@ jobs:
 
           with open(path, 'w') as f:
               f.write(s)
+          PY
 
-          print(s)
+      - name: Fix DecisionEngine type mismatch
+        run: |
+          FILE=$(find project -name DecisionEngine.kt -print -quit)
+          if [ -z "$FILE" ]; then
+            echo "ERROR: DecisionEngine.kt not found"
+            exit 1
+          fi
+
+          python3 - "$FILE" <<'PY'
+          import sys
+          import re
+
+          path = sys.argv[1]
+          with open(path) as f:
+              lines = f.readlines()
+
+          print("Original line 31:", lines[30].rstrip())
+
+          lines[30] = re.sub(r'(\d+(?:\.\d+)?)[fF]\b', r'\1', lines[30])
+          lines[30] = lines[30].replace('.toFloat()', '.toDouble()')
+
+          print("Updated line 31:", lines[30].rstrip())
+
+          with open(path, 'w') as f:
+              f.writelines(lines)
           PY
 
       - name: Build APK
