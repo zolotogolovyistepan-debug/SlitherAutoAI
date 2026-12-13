@@ -4,45 +4,61 @@ name: Build Slither Auto AI
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'SlitherAutoBot_AI_Preview.zip'
-      - '.github/workflows/android.yml'
+    branches: [main]
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download source code
+      - name: Download repository
         uses: actions/checkout@v4
 
-      - name: Install Java 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Install Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Extract project
-        run: unzip -q SlitherAutoBot_AI_Preview.zip -d project
-
-      - name: Compile APK
         run: |
-          cd project
-          gradle assembleDebug
+          unzip -q SlitherAutoBot_AI_Preview.zip -d project
+          echo "Extracted files:"
+          find project -maxdepth 4 -type f | head -80
 
-      - name: Upload finished APK
+      - name: Find and build Android project
+        run: |
+          BUILD_FILE=$(find project -name settings.gradle -o -name settings.gradle.kts | head -1)
+          if [ -z "$BUILD_FILE" ]; then
+            echo "ERROR: Could not find Android Gradle project."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$BUILD_FILE")
+          cd "$PROJECT_DIR"
+
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
+
+      - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: SlitherAutoAI-APK
-          path: project/app/build/outputs/apk/debug/app-debug.apk
+          path: project/**/build/outputs/apk/debug/*.apk
